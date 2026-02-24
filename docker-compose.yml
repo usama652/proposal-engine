@@ -1,0 +1,154 @@
+version: "3.9"
+
+services:
+  # ── PostgreSQL ────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: proposal_user
+      POSTGRES_PASSWORD: proposal_pass
+      POSTGRES_DB: proposal_engine
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U proposal_user -d proposal_engine"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - proposal_net
+
+  # ── Redis ─────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - proposal_net
+
+  # ── FastAPI Application ────────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://proposal_user:proposal_pass@postgres:5432/proposal_engine
+      - REDIS_URL=redis://redis:6379/0
+      - REDIS_CELERY_BROKER=redis://redis:6379/1
+      - REDIS_CELERY_RESULT=redis://redis:6379/2
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - uploads:/app/uploads
+      - pdf_output:/app/generated_pdfs
+      - app_logs:/app/logs
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - proposal_net
+
+  # ── Celery Worker ──────────────────────────────────────────────────────────
+  celery_worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=4 -Q default,ai_tasks,email_tasks,pdf_tasks
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://proposal_user:proposal_pass@postgres:5432/proposal_engine
+      - REDIS_URL=redis://redis:6379/0
+      - REDIS_CELERY_BROKER=redis://redis:6379/1
+      - REDIS_CELERY_RESULT=redis://redis:6379/2
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - uploads:/app/uploads
+      - pdf_output:/app/generated_pdfs
+      - app_logs:/app/logs
+    networks:
+      - proposal_net
+
+  # ── Celery Beat Scheduler ─────────────────────────────────────────────────
+  celery_beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: celery -A app.tasks.celery_app beat --loglevel=info --scheduler celery.beat:PersistentScheduler
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://proposal_user:proposal_pass@postgres:5432/proposal_engine
+      - REDIS_URL=redis://redis:6379/0
+      - REDIS_CELERY_BROKER=redis://redis:6379/1
+      - REDIS_CELERY_RESULT=redis://redis:6379/2
+    depends_on:
+      - celery_worker
+    volumes:
+      - celery_beat_data:/app/celerybeat-schedule
+      - app_logs:/app/logs
+    networks:
+      - proposal_net
+
+  # ── Flower (Celery Monitoring) ────────────────────────────────────────────
+  flower:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: celery -A app.tasks.celery_app flower --port=5555 --basic_auth=admin:flowerpass
+    ports:
+      - "5555:5555"
+    env_file:
+      - .env
+    environment:
+      - REDIS_CELERY_BROKER=redis://redis:6379/1
+    depends_on:
+      - celery_worker
+      - redis
+    networks:
+      - proposal_net
+
+# ── Volumes ────────────────────────────────────────────────────────────────
+volumes:
+  postgres_data:
+  redis_data:
+  uploads:
+  pdf_output:
+  app_logs:
+  celery_beat_data:
+
+# ── Networks ───────────────────────────────────────────────────────────────
+networks:
+  proposal_net:
+    driver: bridge

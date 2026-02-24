@@ -1,0 +1,7 @@
+# Revision identifiers, used by Alembic.
+# revision = '0001_initial'
+
+"""Initial migration — placeholder for Alembic autogenerate
+Run: alembic revision --autogenerate -m "initial"
+Then: alembic upgrade head
+"""

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            text-align: center;
+            padding: 50px;
+            border: 10px solid #f3f4f6;
+        }
+
+        .cert-title {
+            font-size: 40px;
+            color: #059669;
+        }
+
+        .details {
+            margin: 40px 0;
+            text-align: left;
+            display: inline-block;
+        }
+
+        .signature {
+            margin-top: 50px;
+            border-top: 1px solid #000;
+            display: inline-block;
+            width: 200px;
+        }
+    </style>
+</head>
+
+<body>
+    <h1 class="cert-title">Certificate of Completion</h1>
+    <p>This document verifies that the proposal has been legally signed.</p>
+    <div class="details">
+        <p><strong>Signer:</strong> {{ signer_name }}</p>
+        <p><strong>Email:</strong> {{ signer_email }}</p>
+        <p><strong>Timestamp:</strong> {{ signed_at }}</p>
+        <p><strong>IP Address:</strong> {{ ip_address }}</p>
+    </div>
+    <br />
+    <div class="signature">Authorized Signature</div>
+</body>
+
+</html>
